@@ -187,8 +187,14 @@ jobs:
     concurrency:
       group: devtest-database
       cancel-in-progress: false
+    env:
+      # One rule per run attempt, so that no other job's rule is touched.
+      DB_FIREWALL_RULE: gh-runner-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
       - name: Azure CLI Login
         uses: azure/login@v3
         with:
@@ -241,6 +247,15 @@ jobs:
               exit 1
             fi
           fi
+
+      # Both servers allow only Azure addresses, and a runner does not always
+      # have one. See .github/scripts/db-firewall.sh.
+      - name: Allow this runner through the database firewalls
+        id: db_firewall_open
+        run: |
+          .github/scripts/db-firewall.sh open "$DB_FIREWALL_RULE" \
+            lib-main-production-rg/drupal-production-psql \
+            lib-main-devtest-rg/drupal-devtest-psql
 
       # az holds the GitHub OIDC token from the last azure/login and must present it
       # again to get a token for a new resource such as Key Vault. That OIDC token
@@ -304,6 +319,15 @@ jobs:
 
           echo "Database sync complete"
           rm -f /tmp/production.dump
+
+      # Runs even when the sync failed or the job was cancelled, but not when
+      # the job stopped before the rule was added.
+      - name: Remove this runner from the database firewalls
+        if: always() && steps.db_firewall_open.outcome != 'skipped'
+        run: |
+          .github/scripts/db-firewall.sh close "$DB_FIREWALL_RULE" \
+            lib-main-production-rg/drupal-production-psql \
+            lib-main-devtest-rg/drupal-devtest-psql
 
   # Sync production blob storage to devtest
   sync-blob-storage:
