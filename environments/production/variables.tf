@@ -205,3 +205,58 @@ variable "postmark_sender_signature" {
     error_message = "postmark_sender_signature must be a plain email address (it is written into a PHP string)."
   }
 }
+
+# Solr / asimov AKS integration
+variable "asimov_vnet_name" {
+  description = "Name of the asimov AKS VNet to peer with."
+  type        = string
+  default     = "aks-vnet-36013409"
+}
+
+variable "asimov_vnet_resource_group" {
+  description = "Resource group containing the asimov AKS VNet (the AKS node resource group)."
+  type        = string
+  default     = "MC_rg-asimov_Asimov_eastus2"
+}
+
+variable "solr_internal_lb_ip" {
+  description = "Pinned private IP for the Solr internal Azure LB inside the asimov AKS VNet. Must be free and inside the AKS VNet address space."
+  type        = string
+  default     = "10.224.255.10"
+}
+
+variable "solr_host" {
+  description = "DNS hostname Drupal uses to reach Solr. Resolved by the search.utklib.internal private DNS zone to solr_internal_lb_ip."
+  type        = string
+  default     = "solr.search.utklib.internal"
+}
+
+variable "solr_port" {
+  description = "Port Drupal uses to reach Solr."
+  type        = string
+  default     = "8983"
+}
+
+variable "solr_path" {
+  description = "URL path prefix for Solr (search_api connector setting)."
+  type        = string
+  default     = "/"
+}
+
+variable "solr_core" {
+  description = "Solr collection backing the production index. The drupal-mainsite-prod login can reach only this collection."
+  type        = string
+  default     = "mainsite_prod"
+}
+
+variable "solr_username" {
+  description = "Solr basic-auth username scoped to the production collection (mainsite_prod)."
+  type        = string
+  default     = "drupal-mainsite-prod"
+}
+
+variable "drupal_search_server_id" {
+  description = "ID of the search_api.server config entity in lib-main (config/search_api.server.<id>.yml). The environment.php overrides target this ID; a wrong ID is ignored silently and Drupal keeps the ddev host."
+  type        = string
+  default     = "solr"
+}

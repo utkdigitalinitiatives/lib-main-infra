@@ -22,3 +22,17 @@ variable "operator_object_ids" {
   type        = list(string)
   default     = []
 }
+
+variable "asimov_eso_principal_id" {
+  description = <<-EOT
+    Object ID (principalId, NOT clientId) of the asimov AKS cluster's External
+    Secrets Operator managed identity. Gets Key Vault Secrets User on the shared
+    vault so ESO can mirror the Solr connector passwords into the cluster.
+    Look it up with:
+      az identity show --resource-group rg-asimov --name id-asimov-eso \
+        --query principalId -o tsv
+    Set null to withhold the role.
+  EOT
+  type        = string
+  default     = "1c62fb68-bdf4-428e-875c-f1abd77a172e"
+}

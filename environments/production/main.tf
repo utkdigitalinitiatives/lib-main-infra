@@ -133,6 +133,25 @@ resource "azurerm_key_vault_secret" "storage_account_key" {
   content_type = "text/plain"
 }
 
+# lib-main's production Solr login. Terraform is the only writer. asimov's
+# External Secrets Operator mirrors this secret into the cluster, where the
+# solr-drupal-users CronJob creates the login drupal-mainsite-prod with access
+# to the mainsite_prod collection only. The VMSS reads it at boot. The ESO's
+# read access to the vault is granted in environments/secrets.
+# Restricted special set, same as random_password.drupal_admin above.
+resource "random_password" "solr_drupal_mainsite_prod" {
+  length           = 32
+  special          = true
+  override_special = "!@#%^&*-_=+?"
+}
+
+resource "azurerm_key_vault_secret" "solr_drupal_mainsite_prod_password" {
+  name         = "production-solr-drupal-mainsite-prod-password"
+  value        = random_password.solr_drupal_mainsite_prod.result
+  key_vault_id = data.terraform_remote_state.secrets.outputs.key_vault_id
+  content_type = "text/plain"
+}
+
 # Data source: Get image version from Azure Compute Gallery
 data "azurerm_shared_image_version" "drupal" {
   count               = var.use_gallery_image ? 1 : 0
@@ -157,6 +176,84 @@ module "networking" {
   allowed_ssh_cidr_blocks                 = var.allowed_ssh_cidr_blocks
 
   tags = local.common_tags
+}
+
+# Peer the Drupal VNet with the asimov AKS VNet so the VMSS and the dev VM can
+# reach Solr's internal Azure LB on a private IP. Same subscription, no aliased
+# provider. The aks-to-lib-main half lives in the AKS-managed resource group;
+# the CI service principal has Network Contributor on that one VNet
+# (bootstrap/azure-setup.sh), which covers the peering and the data source.
+data "azurerm_virtual_network" "asimov" {
+  name                = var.asimov_vnet_name
+  resource_group_name = var.asimov_vnet_resource_group
+}
+
+resource "azurerm_virtual_network_peering" "drupal_to_aks" {
+  name                         = "lib-main-to-aks"
+  resource_group_name          = data.azurerm_resource_group.production.name
+  virtual_network_name         = module.networking.vnet_name
+  remote_virtual_network_id    = data.azurerm_virtual_network.asimov.id
+  allow_virtual_network_access = true
+  allow_forwarded_traffic      = false
+  allow_gateway_transit        = false
+  use_remote_gateways          = false
+}
+
+resource "azurerm_virtual_network_peering" "aks_to_drupal" {
+  name                         = "aks-to-lib-main"
+  resource_group_name          = var.asimov_vnet_resource_group
+  virtual_network_name         = var.asimov_vnet_name
+  remote_virtual_network_id    = module.networking.vnet_id
+  allow_virtual_network_access = true
+  allow_forwarded_traffic      = false
+  allow_gateway_transit        = false
+  use_remote_gateways          = false
+}
+
+# Private DNS for the internal Solr endpoint. Linked only to the Drupal VNet
+# so resolution is scoped to the consumer side; asimov pods continue to use
+# their cluster-local Service DNS.
+resource "azurerm_private_dns_zone" "search_internal" {
+  name                = "search.utklib.internal"
+  resource_group_name = data.azurerm_resource_group.production.name
+  tags                = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      # OIT governance owns these tags: a CostCenter policy (modify) and Event
+      # Grid auto-tagging on every create/update. Ours still apply on create.
+      tags["CostCenter"],
+      tags["CreatorUPN"], tags["CreatorName"], tags["CreatorObjectID"], tags["CreationTimeStamp"],
+      tags["LastModifierUPN"], tags["LastModifierName"], tags["LastModifierObjectID"], tags["LastModifiedTimeStamp"],
+    ]
+  }
+}
+
+resource "azurerm_private_dns_zone_virtual_network_link" "drupal" {
+  name                  = "drupal-vnet-link"
+  resource_group_name   = data.azurerm_resource_group.production.name
+  private_dns_zone_name = azurerm_private_dns_zone.search_internal.name
+  virtual_network_id    = module.networking.vnet_id
+  registration_enabled  = false
+  tags                  = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      # OIT governance owns these tags: a CostCenter policy (modify) and Event
+      # Grid auto-tagging on every create/update. Ours still apply on create.
+      tags["CostCenter"],
+      tags["CreatorUPN"], tags["CreatorName"], tags["CreatorObjectID"], tags["CreationTimeStamp"],
+      tags["LastModifierUPN"], tags["LastModifierName"], tags["LastModifierObjectID"], tags["LastModifiedTimeStamp"],
+    ]
+  }
+}
+
+resource "azurerm_private_dns_a_record" "solr" {
+  name                = "solr"
+  zone_name           = azurerm_private_dns_zone.search_internal.name
+  resource_group_name = data.azurerm_resource_group.production.name
+  ttl                 = 300
+  records             = [var.solr_internal_lb_ip]
 }
 
 # Load Balancer: Public Standard LB
@@ -394,6 +491,14 @@ module "vmss" {
     enable_https                      = var.enable_https
     postmark_token_secret_name        = var.postmark_token_secret_name
     postmark_sender_signature         = var.postmark_sender_signature
+    # Solr search backend
+    solr_host                 = var.solr_host
+    solr_port                 = var.solr_port
+    solr_path                 = var.solr_path
+    solr_core                 = var.solr_core
+    solr_username             = var.solr_username
+    solr_password_secret_name = azurerm_key_vault_secret.solr_drupal_mainsite_prod_password.name
+    drupal_search_server_id   = var.drupal_search_server_id
   })
 
   tags = merge(local.common_tags, {
