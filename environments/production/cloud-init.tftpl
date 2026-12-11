@@ -82,6 +82,15 @@ write_files:
       // Default file scheme
       $settings['file_default_scheme'] = 'azblob';
 
+      // Search API Solr connector. Password substituted at boot by /opt/fetch-secrets.sh.
+      $config['search_api.server.${drupal_search_server_id}']['backend_config']['connector_config']['host']     = '${solr_host}';
+      $config['search_api.server.${drupal_search_server_id}']['backend_config']['connector_config']['port']     = '${solr_port}';
+      $config['search_api.server.${drupal_search_server_id}']['backend_config']['connector_config']['path']     = '${solr_path}';
+      $config['search_api.server.${drupal_search_server_id}']['backend_config']['connector_config']['core']     = '${solr_core}';
+      $config['search_api.server.${drupal_search_server_id}']['backend_config']['connector_config']['scheme']   = 'http';
+      $config['search_api.server.${drupal_search_server_id}']['backend_config']['connector_config']['username'] = '${solr_username}';
+      $config['search_api.server.${drupal_search_server_id}']['backend_config']['connector_config']['password'] = '__SOLR_PASSWORD__';
+
       // Reverse proxy settings for Azure Load Balancer
       $settings['reverse_proxy'] = TRUE;
       $settings['reverse_proxy_addresses'] = ['127.0.0.1', '168.63.129.16'];
@@ -109,6 +118,7 @@ write_files:
       ADMIN_PASSWORD_SECRET="${drupal_admin_password_secret_name}"
       POSTMARK_TOKEN_SECRET="${postmark_token_secret_name}"
       ADMIN_PASSWORD_FILE="/etc/drupal/admin-password"
+      SOLR_PASSWORD_SECRET="${solr_password_secret_name}"
       ENV_PHP="/etc/drupal/environment.php"
       SECRETS_ENV="/etc/drupal/secrets.env"
       LOG_FILE="/var/log/drupal-init.log"
@@ -144,6 +154,7 @@ write_files:
       PRIVATE_STORAGE_KEY=""
       ADMIN_PASSWORD=""
       POSTMARK_TOKEN=""
+      SOLR_PASSWORD=""
       for attempt in $(seq 1 18); do
         TOKEN=$(get_token || true)
         if [ -n "$TOKEN" ]; then
@@ -159,13 +170,16 @@ write_files:
           # Best-effort: without it site mail fails, as it did before. Mail
           # must never block boot.
           POSTMARK_TOKEN=$(fetch_secret "$POSTMARK_TOKEN_SECRET" "$TOKEN" || true)
-          [ -n "$DB_PASSWORD" ] && [ -n "$HASH_SALT" ] && [ -n "$STORAGE_KEY" ] && break
+          # Required: Terraform writes this secret in the same apply that ships
+          # this template, so a miss here is RBAC lag, not a missing secret.
+          SOLR_PASSWORD=$(fetch_secret "$SOLR_PASSWORD_SECRET" "$TOKEN" || true)
+          [ -n "$DB_PASSWORD" ] && [ -n "$HASH_SALT" ] && [ -n "$STORAGE_KEY" ] && [ -n "$SOLR_PASSWORD" ] && break
         fi
         log "Secret fetch attempt $attempt incomplete; retrying in 10s..."
         sleep 10
       done
 
-      if [ -z "$DB_PASSWORD" ] || [ -z "$HASH_SALT" ] || [ -z "$STORAGE_KEY" ]; then
+      if [ -z "$DB_PASSWORD" ] || [ -z "$HASH_SALT" ] || [ -z "$STORAGE_KEY" ] || [ -z "$SOLR_PASSWORD" ]; then
         log "ERROR: could not fetch required secrets from $KV_NAME"
         exit 1
       fi
@@ -187,7 +201,7 @@ write_files:
       # single-quoted PHP string, so \ and ' are escaped for PHP.
       # A missing Postmark token becomes '' (never the literal placeholder, which
       # the module would send to Postmark as a bad key).
-      DB_PASSWORD="$DB_PASSWORD" HASH_SALT="$HASH_SALT" STORAGE_KEY="$STORAGE_KEY" \
+      DB_PASSWORD="$DB_PASSWORD" HASH_SALT="$HASH_SALT" STORAGE_KEY="$STORAGE_KEY" SOLR_PASSWORD="$SOLR_PASSWORD" \
         POSTMARK_TOKEN="$POSTMARK_TOKEN" \
         python3 - "$ENV_PHP" <<'PYEOF'
       import os, sys
@@ -200,6 +214,7 @@ write_files:
       content = content.replace('__HASH_SALT__', php(os.environ['HASH_SALT']))
       content = content.replace('__STORAGE_KEY__', php(os.environ['STORAGE_KEY']))
       content = content.replace('__POSTMARK_API_KEY__', php(os.environ['POSTMARK_TOKEN']))
+      content = content.replace('__SOLR_PASSWORD__', php(os.environ['SOLR_PASSWORD']))
       with open(path, 'w') as f:
           f.write(content)
       PYEOF

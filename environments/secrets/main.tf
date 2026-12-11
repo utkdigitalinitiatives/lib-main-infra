@@ -121,3 +121,20 @@ resource "azurerm_role_assignment" "operator_secrets_officer" {
   role_definition_name = "Key Vault Secrets Officer"
   principal_id         = each.value
 }
+
+# asimov AKS External Secrets Operator: reads lib-main's two Solr connector
+# passwords (production-solr-drupal-mainsite-prod-password, written by
+# environments/production; dev-solr-drupal-mainsite-password, written by
+# environments/devtest) and mirrors them into the cluster, where a CronJob
+# creates the matching Solr logins. Vault scope, like the VMSS and dev VM grants.
+#
+# Lives in this manually applied stack on purpose: environments/production is
+# applied by CI on every main merge, and a required variable there that no
+# workflow passed broke the deploy (PR #15, reverted as PR #16).
+resource "azurerm_role_assignment" "asimov_eso_secrets_user" {
+  count                = var.asimov_eso_principal_id == null ? 0 : 1
+  scope                = azurerm_key_vault.shared.id
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = var.asimov_eso_principal_id
+  principal_type       = "ServicePrincipal"
+}
