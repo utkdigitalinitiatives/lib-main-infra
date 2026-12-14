@@ -17,9 +17,12 @@ permissions:
   id-token: write
   contents: read
 
+# A new merge waits for the running one. Cancelling a run during Terraform Apply
+# leaves the dev state locked, and every later deploy then fails. GitHub keeps
+# only the newest waiting run, so merges in between are skipped, not queued up.
 concurrency:
   group: dev-merge
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   # Safety net: force any JS action still declaring node20 onto the node24 runtime
@@ -86,8 +89,7 @@ jobs:
 
       # Packer builds inside the gallery resource group (the SP cannot create
       # resource groups), so a cancelled or crashed run leaks loose pkrvm/pkrni
-      # resources there, build VM still running. This workflow runs with
-      # cancel-in-progress, so cancelled builds are routine - sweep before building.
+      # resources there, build VM still running - sweep before building.
       - name: Sweep leaked Packer build resources
         run: .github/scripts/packer-cleanup.sh sweep-build-resources "${{ vars.GALLERY_RESOURCE_GROUP }}" 24
 
