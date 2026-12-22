@@ -5,9 +5,8 @@
 # Packer's azure-arm builder always creates an intermediate managed image on the
 # way to a gallery version, plus a build VM and its network kit. None of it is
 # cleaned up by anything else, so it grows forever (~17 scratch images/month). A
-# cancelled build is not hypothetical: build-on-dispatch.yml runs with
-# cancel-in-progress: true, and a cancelled base build once left a D2s_v5 running
-# for 50 days.
+# cancelled build is not hypothetical: a cancelled base build once left a D2s_v5
+# running for 50 days.
 #
 # Where the build VM leaks depends on how the project configures Packer, and the
 # two shapes need different sweeps:
