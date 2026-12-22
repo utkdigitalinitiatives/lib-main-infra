@@ -67,8 +67,13 @@ jobs:
       # modules/postgresql/variables.tf. Change both in the PG 18 upgrade.
       PG_MAJOR: '16'
       PGSSLMODE: require
+      DB_FIREWALL_RULE: gh-runner-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
+      # Only for .github/scripts/db-firewall.sh.
+      - name: Checkout
+        uses: actions/checkout@v7
+
       - name: Azure Login
         uses: azure/login@v3
         with:
@@ -164,6 +169,14 @@ jobs:
             exit 1
           fi
           echo "Pinned $("$PGBIN/pg_dump" --version) at $PGBIN"
+
+      # The server allows only Azure addresses, and a runner does not always have
+      # one. See .github/scripts/db-firewall.sh.
+      - name: Allow this runner through the database firewall
+        id: db_firewall_open
+        run: |
+          .github/scripts/db-firewall.sh open "$DB_FIREWALL_RULE" \
+            "$PROD_RG/$PSQL_NAME"
 
       # az holds the GitHub OIDC token from the last azure/login and must present it
       # again to get a token for a new resource such as Key Vault. That OIDC token
@@ -318,3 +331,12 @@ jobs:
             echo "you have no read access to the container yet. Ask the infra operator to add"
             echo "your AAD object ID to \`developer_identities\` in \`environments/devtest/main.tf\`."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Last, so that a failed removal cannot block the upload. Runs even when the
+      # dump failed or the job was cancelled, but not when the job stopped before
+      # the rule was added.
+      - name: Remove this runner from the database firewall
+        if: always() && steps.db_firewall_open.outcome != 'skipped'
+        run: |
+          .github/scripts/db-firewall.sh close "$DB_FIREWALL_RULE" \
+            "$PROD_RG/$PSQL_NAME"
