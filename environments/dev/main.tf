@@ -162,6 +162,14 @@ module "dev_vm" {
     # The escaped \% becomes a literal % in the substitution; combined with [NE] flag
     # in the RewriteRule and proxy-nocanon env, the SAS reaches Azure verbatim.
     storage_sas_token = replace(data.azurerm_storage_account_blob_container_sas.media_read.sas, "%", "\\%")
+    # Solr search backend (dev collection + scoped credential)
+    solr_host                 = var.solr_host
+    solr_port                 = var.solr_port
+    solr_path                 = var.solr_path
+    solr_core                 = var.solr_core
+    solr_username             = var.solr_username
+    solr_password_secret_name = var.solr_password_secret_name
+    drupal_search_server_id   = var.drupal_search_server_id
   })
 
   tags = {

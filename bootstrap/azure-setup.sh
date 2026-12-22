@@ -95,6 +95,12 @@ CONSUMER_RESOURCE_GROUPS="${CONSUMER_RESOURCE_GROUPS:-mccarthy-production-rg mcc
 # grant there every LB change in CI fails with LinkedAuthorizationFailed.
 PUBLIC_IP_ID="${PUBLIC_IP_ID:-$(gh variable get PUBLIC_IP_ID --repo "$GITHUB_ORG/$INFRA_REPO" 2>/dev/null || true)}"
 
+# Solr: environments/production peers the production VNet with the asimov AKS
+# VNet. The aks-to-lib-main half of the peering lives inside that VNet, in the
+# AKS-managed group, and Terraform reads the VNet as a data source.
+ASIMOV_VNET_RG="${ASIMOV_VNET_RG:-MC_rg-asimov_Asimov_eastus2}"
+ASIMOV_VNET_NAME="${ASIMOV_VNET_NAME:-aks-vnet-36013409}"
+
 banner() { printf '\n=== %s ===\n' "$1"; }
 
 # --- Subscription -------------------------------------------------------------
@@ -310,6 +316,13 @@ else
   echo "WARNING: PUBLIC_IP_ID is unset - skipping the load balancer IP grant." >&2
   echo "         Fine only if Terraform creates the LB's public IP itself." >&2
 fi
+
+# Network Contributor on the one asimov VNet covers the peering (peer/action and
+# write on virtualNetworkPeerings) without any other right in the AKS-managed
+# group. Without it every production plan in CI fails on refresh with
+# AuthorizationFailed.
+assign_role "Network Contributor" \
+  "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$ASIMOV_VNET_RG/providers/Microsoft.Network/virtualNetworks/$ASIMOV_VNET_NAME"
 
 for rg in $CONSUMER_RESOURCE_GROUPS; do
   if az group show --name "$rg" >/dev/null 2>&1; then

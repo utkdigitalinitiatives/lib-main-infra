@@ -29,3 +29,13 @@ public_ip_id = "/subscriptions/9fc717ef-b8c4-4858-a677-7c7b518616a0/resourceGrou
 # Set false on the very first apply (before VMSS exists), then flip to true
 # on a second apply to create the VMSS → blob storage role assignment.
 enable_vmss_blob_access = true
+
+# --- Solr (asimov AKS) integration ---
+# Private IP of asimov's solr-mainsite-internal-lb Service (shared by every
+# site). Check it with:
+#   kubectl get svc -n solr-mainsite solr-mainsite-internal-lb
+solr_internal_lb_ip = "10.224.255.10"
+
+# Defaults (override only if asimov VNet is renamed):
+# asimov_vnet_name           = "aks-vnet-36013409"
+# asimov_vnet_resource_group = "MC_rg-asimov_Asimov_eastus2"

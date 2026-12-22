@@ -86,3 +86,49 @@ variable "devtest_storage_account" {
   type        = string
 }
 
+# Solr search backend (asimov AKS). The dev VM is in the production VNet, so it
+# reaches Solr over the same private path as production — no new networking.
+# Dev uses its own collection + scoped credential so it cannot touch the
+# production index.
+variable "solr_host" {
+  description = "DNS hostname Drupal uses to reach Solr (resolved by the search.utklib.internal private DNS zone shared with production)."
+  type        = string
+  default     = "solr.search.utklib.internal"
+}
+
+variable "solr_port" {
+  description = "Port Drupal uses to reach Solr."
+  type        = string
+  default     = "8983"
+}
+
+variable "solr_path" {
+  description = "URL path prefix for Solr."
+  type        = string
+  default     = "/"
+}
+
+variable "solr_core" {
+  description = "Solr collection backing the dev index. Separate from production's collection."
+  type        = string
+  default     = "mainsite_dev"
+}
+
+variable "solr_username" {
+  description = "Solr basic-auth username scoped to the dev collection (mainsite_dev)."
+  type        = string
+  default     = "drupal-mainsite-dev"
+}
+
+variable "solr_password_secret_name" {
+  description = "Key Vault secret holding the dev Solr connector password (owned by environments/devtest/)."
+  type        = string
+  default     = "dev-solr-drupal-mainsite-password"
+}
+
+variable "drupal_search_server_id" {
+  description = "ID of the search_api.server config entity in lib-main (config/search_api.server.<id>.yml). The environment.php overrides target this ID; a wrong ID is ignored silently and Drupal keeps the ddev host."
+  type        = string
+  default     = "solr"
+}
+
